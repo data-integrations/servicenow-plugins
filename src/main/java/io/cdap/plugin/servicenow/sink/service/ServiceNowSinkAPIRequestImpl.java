@@ -122,7 +122,9 @@ public class ServiceNowSinkAPIRequestImpl {
       requestBuilder.setEntity(stringEntity);
       apiResponse = restApi.executePost(requestBuilder.build());
       if (apiResponse.hasException()) {
-        throw apiResponse.getException();
+        ServiceNowAPIException apiException = apiResponse.getException();
+        throw new ServiceNowAPIException(apiException.getMessage(), apiException.getCause(),
+                                         apiException.getHttpResponse(), false);
       }
 
       JsonObject responseJSON = jsonParser.parse(apiResponse.getResponseBody()).getAsJsonObject();
@@ -171,7 +173,7 @@ public class ServiceNowSinkAPIRequestImpl {
       String errorMessage = !Strings.isNullOrEmpty(e.getMessage())
         ? String.format("Error while connecting to ServiceNow. %s", e.getMessage())
         : "Error while connecting to ServiceNow";
-      throw new ServiceNowAPIException(errorMessage, e, null, true);
+      throw new ServiceNowAPIException(errorMessage, e, null, false);
     }
   }
 
@@ -217,7 +219,6 @@ public class ServiceNowSinkAPIRequestImpl {
     };
 
     Retryer<Boolean> retryer = RetryerBuilder.<Boolean>newBuilder()
-      .retryIfException(t -> t instanceof ServiceNowAPIException && ((ServiceNowAPIException) t).isErrorRetryable())
       .retryIfExceptionOfType(RetryableException.class)
       .withWaitStrategy(WaitStrategies.fixedWait(ServiceNowConstants.BASE_DELAY, TimeUnit.MILLISECONDS))
       .withStopStrategy(StopStrategies.stopAfterAttempt(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))

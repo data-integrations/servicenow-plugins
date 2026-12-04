@@ -15,7 +15,10 @@
  */
 package io.cdap.plugin.servicenow.sink;
 
+import com.github.rholder.retry.WaitStrategies;
+import com.github.rholder.retry.WaitStrategy;
 import com.google.gson.JsonObject;
+import io.cdap.cdap.api.retry.RetryableException;
 import io.cdap.plugin.servicenow.ServiceNowBaseConfig;
 import io.cdap.plugin.servicenow.apiclient.ServiceNowAPIException;
 import io.cdap.plugin.servicenow.apiclient.ServiceNowTableAPIClientImpl;
@@ -29,7 +32,9 @@ import io.cdap.plugin.servicenow.sink.transform.ServiceNowRecordWriter;
 import io.cdap.plugin.servicenow.source.ServiceNowBaseSourceConfig;
 import io.cdap.plugin.servicenow.util.ServiceNowConstants;
 import org.apache.hadoop.mapreduce.TaskAttemptContext;
+import org.apache.http.HttpResponse;
 import org.apache.http.HttpStatus;
+import org.apache.http.StatusLine;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
@@ -49,6 +54,7 @@ import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.modules.junit4.PowerMockRunner;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +62,7 @@ import java.util.Map;
 @RunWith(PowerMockRunner.class)
 @PrepareForTest({ServiceNowBaseSourceConfig.class,
   HttpClientBuilder.class, RestAPIResponse.class, ServiceNowTableAPIClientImpl.class, RestAPIClient.class,
-  ServiceNowSinkAPIRequestImpl.class})
+  ServiceNowSinkAPIRequestImpl.class, WaitStrategies.class})
 public class ServiceNowRecordWriterTest {
   private static final String CLIENT_ID = "clientId";
   private static final String CLIENT_SECRET = "clientSecret";
@@ -302,13 +308,15 @@ public class ServiceNowRecordWriterTest {
   @Test
   public void testCreatePostRequestRetryableMode_whenRetryableExceptionExhaustsRetries_throwsServiceNowAPIException()
     throws Exception {
+    WaitStrategy noWait = WaitStrategies.noWait();
+    PowerMockito.mockStatic(WaitStrategies.class);
+    PowerMockito.when(WaitStrategies.fixedWait(Mockito.anyLong(), Mockito.any())).thenReturn(noWait);
+
     ServiceNowTableAPIClientImpl restApi = Mockito.mock(ServiceNowTableAPIClientImpl.class);
     Mockito.when(restApi.getAccessTokenRetryableMode()).thenReturn("token");
     PowerMockito.whenNew(ServiceNowTableAPIClientImpl.class).withAnyArguments().thenReturn(restApi);
     ServiceNowSinkAPIRequestImpl sinkApi = Mockito.spy(new ServiceNowSinkAPIRequestImpl(serviceNowSinkConfig));
-    IOException rootCause = new IOException("Connection timed out");
-    ServiceNowAPIException retryableEx =
-      new ServiceNowAPIException("Error while connecting to ServiceNow. Connection timed out", rootCause, null, true);
+    RetryableException retryableEx = new RetryableException("Transient retryable failure");
     Mockito.doThrow(retryableEx).when(sinkApi).createPostRequest(Mockito.anyMap(), Mockito.eq("token"));
     Map<String, RestRequest> requestMap = new HashMap<>();
     ServiceNowAPIException actualException = null;
@@ -321,10 +329,44 @@ public class ServiceNowRecordWriterTest {
     }
 
     Assert.assertNotNull(actualException);
-    Assert.assertEquals("Error while connecting to ServiceNow. Connection timed out", actualException.getMessage());
-    Assert.assertSame(rootCause, actualException.getCause());
+    Assert.assertEquals("Transient retryable failure", actualException.getMessage());
+    Assert.assertSame(retryableEx, actualException.getCause());
     Assert.assertFalse(actualException.isErrorRetryable());
     Mockito.verify(sinkApi, Mockito.times(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))
       .createPostRequest(Mockito.anyMap(), Mockito.eq("token"));
+  }
+
+  @Test
+  public void testCreatePostRequestRetryableMode_whenApiResponseHasError_doesNotRetryAndThrowsServiceNowAPIException()
+    throws Exception {
+    ServiceNowTableAPIClientImpl restApi = Mockito.mock(ServiceNowTableAPIClientImpl.class);
+    Mockito.when(restApi.getAccessTokenRetryableMode()).thenReturn("token");
+    PowerMockito.whenNew(ServiceNowTableAPIClientImpl.class).withAnyArguments().thenReturn(restApi);
+
+    HttpResponse mockHttpResponse = Mockito.mock(HttpResponse.class);
+    StatusLine statusLine = Mockito.mock(StatusLine.class);
+    Mockito.when(statusLine.getStatusCode()).thenReturn(HttpStatus.SC_BAD_GATEWAY);
+    Mockito.when(mockHttpResponse.getStatusLine()).thenReturn(statusLine);
+    ServiceNowAPIException httpEx =
+      new ServiceNowAPIException("Http call to ServiceNow instance returned status code 502.", mockHttpResponse);
+    RestAPIResponse errorResponse = new RestAPIResponse(Collections.emptyMap(), null, httpEx);
+    Mockito.when(restApi.executePost(Mockito.any(RestAPIRequest.class))).thenReturn(errorResponse);
+
+    ServiceNowSinkAPIRequestImpl sinkApi = new ServiceNowSinkAPIRequestImpl(serviceNowSinkConfig);
+    Map<String, RestRequest> requestMap = new HashMap<>();
+    ServiceNowAPIException actualException = null;
+
+    try {
+      sinkApi.createPostRequestRetryableMode(requestMap);
+      Assert.fail("Expected ServiceNowAPIException");
+    } catch (ServiceNowAPIException e) {
+      actualException = e;
+    }
+
+    Assert.assertNotNull(actualException);
+    Assert.assertEquals("Http call to ServiceNow instance returned status code 502.", actualException.getMessage());
+    Assert.assertEquals(HttpStatus.SC_BAD_GATEWAY, actualException.getStatusCode());
+    Assert.assertFalse(actualException.isErrorRetryable());
+    Mockito.verify(restApi, Mockito.times(1)).executePost(Mockito.any(RestAPIRequest.class));
   }
 }
