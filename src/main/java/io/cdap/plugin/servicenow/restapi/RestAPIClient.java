@@ -17,11 +17,14 @@
 package io.cdap.plugin.servicenow.restapi;
 
 import com.github.rholder.retry.Attempt;
+import com.github.rholder.retry.BlockStrategies;
+import com.github.rholder.retry.BlockStrategy;
 import com.github.rholder.retry.RetryException;
 import com.github.rholder.retry.Retryer;
 import com.github.rholder.retry.RetryerBuilder;
 import com.github.rholder.retry.StopStrategies;
 import com.github.rholder.retry.WaitStrategies;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import io.cdap.plugin.servicenow.apiclient.ServiceNowAPIException;
 import io.cdap.plugin.servicenow.util.ServiceNowConstants;
@@ -172,13 +175,27 @@ public abstract class RestAPIClient {
     }
   }
 
-  private Retryer<RestAPIResponse> getRetryer() {
+  @VisibleForTesting
+  protected Retryer<RestAPIResponse> getRetryer() {
+    return getRetryer(BlockStrategies.threadSleepStrategy());
+  }
+
+  @VisibleForTesting
+  protected Retryer<RestAPIResponse> getRetryer(BlockStrategy blockStrategy) {
     return RetryerBuilder.<RestAPIResponse>newBuilder()
         .retryIfResult(
             restAPIResponse ->
                 restAPIResponse.hasException() && restAPIResponse.getException().isErrorRetryable())
         .withWaitStrategy(
-            WaitStrategies.exponentialWait(ServiceNowConstants.WAIT_TIME, TimeUnit.MILLISECONDS))
+            WaitStrategies.join(
+                // Exponential backoff: 1000ms * 2^attempt (2s, 4s, 8s, 16s), capped at WAIT_TIME (120s)
+                WaitStrategies.exponentialWait(
+                    1000L,
+                    ServiceNowConstants.WAIT_TIME,
+                    TimeUnit.MILLISECONDS),
+                // Random jitter between 0 ms and 1000 ms (1 second)
+                WaitStrategies.randomWait(1000L, TimeUnit.MILLISECONDS)))
+        .withBlockStrategy(blockStrategy)
         .withStopStrategy(
             StopStrategies.stopAfterAttempt(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))
         .build();
