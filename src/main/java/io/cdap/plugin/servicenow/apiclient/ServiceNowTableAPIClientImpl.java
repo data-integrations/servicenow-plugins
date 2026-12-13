@@ -97,7 +97,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
           conf.getClientId(),
           conf.getClientSecret(), conf.getUser(), conf.getPassword());
     } catch (OAuthProblemException | OAuthSystemException e) {
-      throw new ServiceNowAPIException("An error occurred while authenticating.", e, null, false);
+      throw ServiceNowAPIException.fromCause("An error occurred while authenticating.", e);
     }
   }
 
@@ -108,9 +108,17 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
   /**
    * Retries to get the access token and returns the same when OAuthSystemException is thrown
    */
-  public String getAccessTokenRetryableMode() throws ExecutionException, RetryException {
+  public String getAccessTokenRetryableMode() throws ServiceNowAPIException {
     Callable<String> fetchToken = this::getAccessToken;
-    return getAccessTokenRetryer().call(fetchToken);
+    try {
+      return getAccessTokenRetryer().call(fetchToken);
+    } catch (RetryException | ExecutionException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof ServiceNowAPIException) {
+        throw ServiceNowAPIException.nonRetryableWithDefault("An error occurred while authenticating.", cause);
+      }
+      throw ServiceNowAPIException.nonRetryable("An error occurred while authenticating.", cause);
+    }
   }
 
   @VisibleForTesting
@@ -127,24 +135,6 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
       .withBlockStrategy(blockStrategy)
       .withStopStrategy(StopStrategies.stopAfterAttempt(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))
       .build();
-  }
-
-  private String fetchAccessTokenWithRetries() throws ServiceNowAPIException {
-    try {
-      return getAccessTokenRetryableMode();
-    } catch (RetryException e) {
-      Throwable cause = e.getLastFailedAttempt().getExceptionCause();
-      if (cause instanceof ServiceNowAPIException) {
-        throw (ServiceNowAPIException) cause;
-      }
-      throw new ServiceNowAPIException("An error occurred while authenticating.", cause, null, false);
-    } catch (ExecutionException e) {
-      Throwable cause = e.getCause();
-      if (cause instanceof ServiceNowAPIException) {
-        throw (ServiceNowAPIException) cause;
-      }
-      throw new ServiceNowAPIException("An error occurred while authenticating.", cause, null, false);
-    }
   }
 
   /**
@@ -182,7 +172,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
       requestBuilder.setQuery(filterQuery);
     }
 
-    String accessToken = fetchAccessTokenWithRetries();
+    String accessToken = getAccessTokenRetryableMode();
     requestBuilder.setAuthHeader(accessToken);
     RestAPIResponse apiResponse = executeGetWithRetries(requestBuilder.build());
     return parseResponseToResultListOfMap(apiResponse.getResponseBody());
@@ -244,9 +234,8 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
     try {
       return fetchTableRecords(tableName, valueType, filterQuery, offset, limit);
     } catch (ServiceNowAPIException e) {
-      throw new ServiceNowAPIException(
-          String.format("Data Recovery failed for batch %s to %s.", offset, (offset + limit)),
-          e, null, false);
+      String batchMessage = String.format("Data Recovery failed for batch %s to %s.", offset, (offset + limit));
+      throw ServiceNowAPIException.nonRetryable(batchMessage, e);
     }
   }
 
