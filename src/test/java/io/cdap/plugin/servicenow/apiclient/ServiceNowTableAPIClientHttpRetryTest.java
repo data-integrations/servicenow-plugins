@@ -154,12 +154,12 @@ public class ServiceNowTableAPIClientHttpRetryTest {
     }
 
     Assert.assertNotNull("Expected ServiceNowAPIException when HTTP 429 retries are exhausted", thrown);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrown.getMessage());
+    Assert.assertEquals(
+        "Data Recovery failed for batch 0 to 100. Http call to ServiceNow instance returned status code 429.",
+        thrown.getMessage());
+    Assert.assertEquals(429, thrown.getStatusCode());
     Assert.assertFalse(thrown.isErrorRetryable());
-    Assert.assertTrue(thrown.getCause() instanceof ServiceNowAPIException);
-    ServiceNowAPIException underlying = (ServiceNowAPIException) thrown.getCause();
-    Assert.assertEquals(429, underlying.getStatusCode());
-    Assert.assertTrue(underlying.isErrorRetryable());
+    Assert.assertNull(thrown.getCause());
     Assert.assertEquals(1, oauthRequestCount.get());
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS, tableRequestCount.get());
     Assert.assertEquals(
@@ -216,12 +216,12 @@ public class ServiceNowTableAPIClientHttpRetryTest {
     }
 
     Assert.assertNotNull("Expected ServiceNowAPIException when HTTP 503 retries are exhausted", thrown);
-    Assert.assertEquals("Data Recovery failed for batch 100 to 150.", thrown.getMessage());
+    Assert.assertEquals(
+        "Data Recovery failed for batch 100 to 150. Http call to ServiceNow instance returned status code 503.",
+        thrown.getMessage());
+    Assert.assertEquals(HttpStatus.SC_SERVICE_UNAVAILABLE, thrown.getStatusCode());
     Assert.assertFalse(thrown.isErrorRetryable());
-    Assert.assertTrue(thrown.getCause() instanceof ServiceNowAPIException);
-    ServiceNowAPIException underlying = (ServiceNowAPIException) thrown.getCause();
-    Assert.assertEquals(HttpStatus.SC_SERVICE_UNAVAILABLE, underlying.getStatusCode());
-    Assert.assertTrue(underlying.isErrorRetryable());
+    Assert.assertNull(thrown.getCause());
     Assert.assertEquals(1, oauthRequestCount.get());
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS, tableRequestCount.get());
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS - 1, recordedSleepTimesMs.size());
@@ -245,13 +245,11 @@ public class ServiceNowTableAPIClientHttpRetryTest {
     }
 
     Assert.assertNotNull("Expected ServiceNowAPIException when max execution time retries are exhausted", thrown);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrown.getMessage());
+    Assert.assertTrue(thrown.getMessage().startsWith("Data Recovery failed for batch 0 to 100."));
+    Assert.assertTrue(thrown.getMessage().contains(ServiceNowConstants.MAXIMUM_EXECUTION_TIME_EXCEEDED));
+    Assert.assertEquals(HttpStatus.SC_OK, thrown.getStatusCode());
     Assert.assertFalse(thrown.isErrorRetryable());
-    Assert.assertTrue(thrown.getCause() instanceof ServiceNowAPIException);
-    ServiceNowAPIException underlying = (ServiceNowAPIException) thrown.getCause();
-    Assert.assertEquals(HttpStatus.SC_OK, underlying.getStatusCode());
-    Assert.assertTrue(underlying.isErrorRetryable());
-    Assert.assertTrue(underlying.getMessage().contains(ServiceNowConstants.MAXIMUM_EXECUTION_TIME_EXCEEDED));
+    Assert.assertNull(thrown.getCause());
     Assert.assertEquals(1, oauthRequestCount.get());
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS, tableRequestCount.get());
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS - 1, recordedSleepTimesMs.size());
@@ -275,12 +273,12 @@ public class ServiceNowTableAPIClientHttpRetryTest {
     }
 
     Assert.assertNotNull("Expected ServiceNowAPIException on HTTP 500", thrown);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrown.getMessage());
+    Assert.assertEquals(
+        "Data Recovery failed for batch 0 to 100. Http call to ServiceNow instance returned status code 500.",
+        thrown.getMessage());
+    Assert.assertEquals(HttpStatus.SC_INTERNAL_SERVER_ERROR, thrown.getStatusCode());
     Assert.assertFalse(thrown.isErrorRetryable());
-    Assert.assertTrue(thrown.getCause() instanceof ServiceNowAPIException);
-    ServiceNowAPIException underlying = (ServiceNowAPIException) thrown.getCause();
-    Assert.assertEquals(HttpStatus.SC_INTERNAL_SERVER_ERROR, underlying.getStatusCode());
-    Assert.assertFalse(underlying.isErrorRetryable());
+    Assert.assertNull(thrown.getCause());
     Assert.assertEquals(1, oauthRequestCount.get());
     Assert.assertEquals(1, tableRequestCount.get());
     Assert.assertTrue(recordedSleepTimesMs.isEmpty());
