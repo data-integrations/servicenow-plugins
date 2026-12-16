@@ -284,7 +284,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
    */
   public Schema fetchTableSchema(String tableName, SourceValueType valueType)
       throws ServiceNowAPIException {
-    return fetchTableSchema(tableName, getAccessToken(), valueType, schemaType, false);
+    return fetchTableSchema(tableName, getAccessToken(), valueType, schemaType, true);
   }
 
   private SchemaType getSchemaTypeBasedOnUseConnection(Boolean useConnection) {
@@ -321,7 +321,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
     if (schemaType == SchemaType.METADATA_API_BASED) {
       return prepareSchemaWithMetadataAPI(restAPIResponse, columns, tableName, valueType, legacyMapping);
     } else if (schemaType == SchemaType.SCHEMA_API_BASED) {
-      return prepareSchemaWithSchemaAPI(restAPIResponse, columns, tableName);
+      return prepareSchemaWithSchemaAPI(restAPIResponse, columns, tableName, legacyMapping);
     } else {
       return prepareStringBasedSchema(restAPIResponse, columns, tableName);
     }
@@ -338,13 +338,14 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
    * @param restAPIResponse The raw API response received from the ServiceNow Table API.
    * @param columns         A list to which parsed {@link ServiceNowColumn} objects will be added.
    * @param tableName       The name of the table for which the schema is being constructed.
+   * @param legacyMapping   Boolean flag to determine whether to use legacy mapping for data types.
    *
    * @return A {@link Schema} object representing the table structure as interpreted from the Schema API.
    *
    * @throws RuntimeException if the schema response is null or contains no result.
    */
   private Schema prepareSchemaWithSchemaAPI(RestAPIResponse restAPIResponse, List<ServiceNowColumn> columns,
-                                            String tableName) throws ServiceNowAPIException {
+                                            String tableName, Boolean legacyMapping) throws ServiceNowAPIException {
     SchemaAPISchemaResponse schemaAPISchemaResponse =
       GSON.fromJson(restAPIResponse.getResponseBody(), SchemaAPISchemaResponse.class);
 
@@ -356,7 +357,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
     for (SchemaAPISchemaField field : schemaAPISchemaResponse.getResult()) {
       columns.add(new ServiceNowColumn(field.getName(), field.getInternalType()));
     }
-    return SchemaBuilder.constructSchema(tableName, columns, false);
+    return SchemaBuilder.constructSchema(tableName, columns, !Boolean.FALSE.equals(legacyMapping));
   }
 
   /**
@@ -403,7 +404,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
         columns.add(new ServiceNowColumn(field.getName(), field.getInternalType()));
       }
     }
-    return SchemaBuilder.constructSchema(tableName, columns, legacyMapping);
+    return SchemaBuilder.constructSchema(tableName, columns, !Boolean.FALSE.equals(legacyMapping));
   }
 
   /**
@@ -553,7 +554,7 @@ public class ServiceNowTableAPIClientImpl extends RestAPIClient {
       for (String key : firstRecord.keySet()) {
         columns.add(new ServiceNowColumn(key, "string"));
       }
-      return SchemaBuilder.constructSchema(tableName, columns, false);
+      return SchemaBuilder.constructSchema(tableName, columns, true);
     }
     return null;
   }

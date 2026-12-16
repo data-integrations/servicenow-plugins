@@ -555,4 +555,120 @@ public class ServiceNowTableAPIClientImplTest {
     Assert.assertEquals(Schema.Type.STRING,
                         schema.getField("u_glide_array3").getSchema().getUnionSchemas().get(0).getType());
   }
+
+  private static final String METADATA_DECIMAL_RESPONSE = "{\n" +
+    "  \"result\": {\n" +
+    "    \"columns\": {\n" +
+    "      \"u_price\": {\n" +
+    "        \"label\": \"Price\",\n" +
+    "        \"type\": \"decimal\",\n" +
+    "        \"name\": \"u_price\",\n" +
+    "        \"internal_type\": \"decimal\"\n" +
+    "      }\n" +
+    "    }\n" +
+    "  }\n" +
+    "}";
+
+  private static final String SCHEMA_API_DECIMAL_RESPONSE = "{\n" +
+    "  \"result\": [\n" +
+    "    {\n" +
+    "      \"internalType\": \"decimal\",\n" +
+    "      \"label\": \"Price\",\n" +
+    "      \"exampleValue\": \"\",\n" +
+    "      \"name\": \"u_price\"\n" +
+    "    }\n" +
+    "  ]\n" +
+    "}";
+
+  private ServiceNowTableAPIClientImpl createSpyClient(String jsonResponse) throws Exception {
+    ServiceNowConnectorConfig mockConfig = Mockito.mock(ServiceNowConnectorConfig.class);
+    ServiceNowTableAPIClientImpl implSpy = Mockito.spy(new ServiceNowTableAPIClientImpl(mockConfig, true));
+    RestAPIResponse mockResponse = new RestAPIResponse(Collections.emptyMap(), jsonResponse, null);
+    Mockito.doReturn(mockResponse).when(implSpy).executeGetWithRetries(Mockito.any());
+    Mockito.doReturn("dummy-access-token").when(implSpy).getAccessToken();
+    return implSpy;
+  }
+
+  private void assertDecimalField(Schema schema, String fieldName) {
+    Schema fieldSchema = schema.getField(fieldName).getSchema().getNonNullable();
+    Assert.assertEquals(Schema.LogicalType.DECIMAL, fieldSchema.getLogicalType());
+    Assert.assertEquals(ServiceNowConstants.SOURCE_DECIMAL_PRECISION, fieldSchema.getPrecision());
+    Assert.assertEquals(ServiceNowConstants.SOURCE_DECIMAL_SCALE, fieldSchema.getScale());
+  }
+
+  private void assertDoubleField(Schema schema, String fieldName) {
+    Schema fieldSchema = schema.getField(fieldName).getSchema().getNonNullable();
+    Assert.assertEquals(Schema.Type.DOUBLE, fieldSchema.getType());
+    Assert.assertNull(fieldSchema.getLogicalType());
+  }
+
+  @Test
+  public void fetchTableSchema_metadataApiDecimalLegacyMappingFalseActualValue_returnsDecimalSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(METADATA_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_ACTUAL_VALUE, SchemaType.METADATA_API_BASED, false);
+
+    assertDecimalField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_metadataApiDecimalLegacyMappingFalseDisplayValue_returnsDecimalSchema()
+      throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(METADATA_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_DISPLAY_VALUE, SchemaType.METADATA_API_BASED, false);
+
+    assertDecimalField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_metadataApiDecimalLegacyMappingTrue_returnsDoubleSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(METADATA_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_ACTUAL_VALUE, SchemaType.METADATA_API_BASED, true);
+
+    assertDoubleField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_metadataApiDecimalLegacyMappingNull_returnsDoubleSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(METADATA_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_ACTUAL_VALUE, SchemaType.METADATA_API_BASED, null);
+
+    assertDoubleField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_schemaApiDecimalLegacyMappingFalse_returnsDecimalSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(SCHEMA_API_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_ACTUAL_VALUE, SchemaType.SCHEMA_API_BASED, false);
+
+    assertDecimalField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_schemaApiDecimalLegacyMappingTrue_returnsDoubleSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(SCHEMA_API_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", "dummy-access-token",
+      SourceValueType.SHOW_ACTUAL_VALUE, SchemaType.SCHEMA_API_BASED, true);
+
+    assertDoubleField(schema, "u_price");
+  }
+
+  @Test
+  public void fetchTableSchema_schemaApiDecimalDefaultOverload_returnsDoubleSchema() throws Exception {
+    ServiceNowTableAPIClientImpl implSpy = createSpyClient(SCHEMA_API_DECIMAL_RESPONSE);
+
+    Schema schema = implSpy.fetchTableSchema("u_custom_table", SourceValueType.SHOW_ACTUAL_VALUE);
+
+    assertDoubleField(schema, "u_price");
+  }
 }

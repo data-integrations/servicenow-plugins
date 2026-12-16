@@ -20,8 +20,12 @@ import io.cdap.cdap.api.data.format.StructuredRecord;
 import io.cdap.cdap.api.data.format.UnexpectedFormatException;
 import io.cdap.cdap.api.data.schema.Schema;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.text.ParseException;
+import java.text.ParsePosition;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -109,6 +113,10 @@ public class ServiceNowRecordConverter {
           recordBuilder.setTime(fieldName,
             parseTimeFormat(fieldValue, fieldName, fieldSchema.getDisplayName()));
           return;
+        case DECIMAL:
+          recordBuilder.setDecimal(fieldName,
+            convertToDecimalValue(fieldValue, fieldName, fieldSchema.getScale()));
+          return;
         default:
           throw new IllegalStateException(String.format("Field '%s' is of unsupported type '%s'", fieldName,
                                                             fieldLogicalType.name().toLowerCase()));
@@ -147,6 +155,26 @@ public class ServiceNowRecordConverter {
       .map(String::trim)
       .filter(s -> !s.isEmpty())
       .collect(Collectors.toList());
+  }
+
+  @VisibleForTesting
+  public static BigDecimal convertToDecimalValue(String fieldValue, String fieldName, int scale) {
+    String trimmed = fieldValue.trim();
+    BigDecimal bigDecimal;
+    try {
+      bigDecimal = new BigDecimal(trimmed);
+    } catch (NumberFormatException exception) {
+      DecimalFormat decimalFormat = (DecimalFormat) NumberFormat.getNumberInstance(Locale.US);
+      decimalFormat.setParseBigDecimal(true);
+      ParsePosition parsePosition = new ParsePosition(0);
+      Number parsed = decimalFormat.parse(trimmed, parsePosition);
+      if (!(parsed instanceof BigDecimal) || parsePosition.getIndex() != trimmed.length()) {
+        throw new UnexpectedFormatException(
+          String.format("Field '%s' with value '%s' is not in valid format.", fieldName, fieldValue), exception);
+      }
+      bigDecimal = (BigDecimal) parsed;
+    }
+    return bigDecimal.setScale(scale, RoundingMode.HALF_UP);
   }
 
   @VisibleForTesting

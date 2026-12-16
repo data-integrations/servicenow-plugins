@@ -303,6 +303,16 @@ public interface ServiceNowConstants {
   int DEFAULT_PRECISION = 20;
 
   /**
+   * Precision for ServiceNow decimal fields in source schema (aligned with BigQuery NUMERIC).
+   */
+  int SOURCE_DECIMAL_PRECISION = 38;
+
+  /**
+   * Scale for ServiceNow decimal fields in source schema (aligned with BigQuery NUMERIC).
+   */
+  int SOURCE_DECIMAL_SCALE = 9;
+
+  /**
    * Suffix for ServiceNow fields that store elapsed time in seconds (e.g., calendar_stc, business_stc).
    */
   String STC_FIELD_SUFFIX = "_stc";

@@ -67,7 +67,9 @@ public class SchemaBuilder {
   private Schema createSchema(ServiceNowColumn column, Boolean legacyMapping) {
     switch (column.getTypeName().toLowerCase()) {
       case "decimal":
-        return Schema.of(Schema.Type.DOUBLE);
+        return Boolean.FALSE.equals(legacyMapping)
+          ? Schema.decimalOf(ServiceNowConstants.SOURCE_DECIMAL_PRECISION, ServiceNowConstants.SOURCE_DECIMAL_SCALE)
+          : Schema.of(Schema.Type.DOUBLE);
       case "integer":
         return Schema.of(Schema.Type.INT);
       case "boolean":

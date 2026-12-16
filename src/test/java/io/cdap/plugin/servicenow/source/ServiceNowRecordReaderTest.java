@@ -41,6 +41,7 @@ import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.modules.junit4.PowerMockRunner;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -259,6 +260,90 @@ public class ServiceNowRecordReaderTest {
     ServiceNowRecordConverter.convertToValue("ArrayField", fieldSchema, inputMap, recordBuilder, false);
     StructuredRecord record = recordBuilder.build();
     Assert.assertEquals(Arrays.asList(inputMap.get("ArrayField").split(",")), record.get("ArrayField"));
+  }
+
+  private Schema createDecimalRecordSchema() {
+    return Schema.recordOf(
+      "record",
+      Schema.Field.of("DecimalField", Schema.nullableOf(
+        Schema.decimalOf(ServiceNowConstants.SOURCE_DECIMAL_PRECISION, ServiceNowConstants.SOURCE_DECIMAL_SCALE)))
+    );
+  }
+
+  private StructuredRecord convertDecimalRecord(Schema recordSchema, String value) {
+    Schema fieldSchema = recordSchema.getField("DecimalField").getSchema();
+    Map<String, String> inputMap = new HashMap<>();
+    inputMap.put("DecimalField", value);
+    StructuredRecord.Builder recordBuilder = StructuredRecord.builder(recordSchema);
+    ServiceNowRecordConverter.convertToValue("DecimalField", fieldSchema, inputMap, recordBuilder, false);
+    return recordBuilder.build();
+  }
+
+  @Test
+  public void convertToValue_validDecimalStrings_returnsExactBigDecimal() {
+    Schema recordSchema = createDecimalRecordSchema();
+    Map<String, String> testCases = new HashMap<>();
+    testCases.put("200.47", "200.470000000");
+    testCases.put("123456789123456789.123456789", "123456789123456789.123456789");
+    testCases.put("1.0E18", "1000000000000000000.000000000");
+    testCases.put("1.2345678912345678E17", "123456789123456780.000000000");
+    testCases.put("-0.000000001", "-0.000000001");
+    testCases.put("0", "0.000000000");
+    testCases.put("1,234,567.89", "1234567.890000000");
+    testCases.put("-1,234,567.89", "-1234567.890000000");
+    testCases.put("  42.5  ", "42.500000000");
+    testCases.put("1.1234567895", "1.123456790");
+
+    for (Map.Entry<String, String> entry : testCases.entrySet()) {
+      StructuredRecord record = convertDecimalRecord(recordSchema, entry.getKey());
+
+      Assert.assertEquals("Exact BigDecimal mismatch for input: " + entry.getKey(),
+        new BigDecimal(entry.getValue()), record.getDecimal("DecimalField"));
+    }
+  }
+
+  @Test
+  public void convertToValue_nullAndEmptyDecimalStrings_returnsNull() {
+    Schema recordSchema = createDecimalRecordSchema();
+    List<String> values = Arrays.asList(null, "");
+
+    for (String value : values) {
+      StructuredRecord record = convertDecimalRecord(recordSchema, value);
+
+      Assert.assertNull(record.getDecimal("DecimalField"));
+    }
+  }
+
+  @Test
+  public void convertToValue_decimalPrecisionOverflow_throwsUnexpectedFormatException() {
+    Schema recordSchema = createDecimalRecordSchema();
+    // 30 integer digits + 9 fractional digits = 39 > 38 precision
+    String overflowValue = "123456789012345678901234567890.0";
+    thrown.expect(UnexpectedFormatException.class);
+
+    convertDecimalRecord(recordSchema, overflowValue);
+  }
+
+  @Test
+  public void convertToDecimalValue_invalidDecimalStrings_throwsUnexpectedFormatException() {
+    List<String> invalidValues = Arrays.asList("not_a_number", "123abc", "NaN", "12.34.56", "   ");
+    String testFieldName = "u_price";
+
+    for (String badValue : invalidValues) {
+      UnexpectedFormatException thrownException = null;
+
+      try {
+        ServiceNowRecordConverter.convertToDecimalValue(
+          badValue, testFieldName, ServiceNowConstants.SOURCE_DECIMAL_SCALE);
+      } catch (UnexpectedFormatException exception) {
+        thrownException = exception;
+      }
+
+      Assert.assertNotNull("Expected UnexpectedFormatException for input: " + badValue, thrownException);
+      String expectedMessage = String.format("Field '%s' with value '%s' is not in valid format.",
+        testFieldName, badValue);
+      Assert.assertEquals(expectedMessage, thrownException.getMessage());
+    }
   }
 
   @Test
