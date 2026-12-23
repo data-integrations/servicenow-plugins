@@ -144,7 +144,8 @@ public class ServiceNowTableAPIClientImplTest {
     }
 
     Assert.assertNotNull(thrownException);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrownException.getMessage());
+    Assert.assertEquals("Data Recovery failed for batch 0 to 100. Too Many Requests", thrownException.getMessage());
+    Assert.assertEquals(429, thrownException.getStatusCode());
     Assert.assertFalse(thrownException.isErrorRetryable());
     Assert.assertEquals(1, client.fetchTableRecordsCalls);
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS, client.executeGetCalls);
@@ -167,7 +168,8 @@ public class ServiceNowTableAPIClientImplTest {
     }
 
     Assert.assertNotNull(thrownException);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 0.", thrownException.getMessage());
+    Assert.assertEquals("Data Recovery failed for batch 0 to 0. Non-retryable Error", thrownException.getMessage());
+    Assert.assertEquals(HttpStatus.SC_INTERNAL_SERVER_ERROR, thrownException.getStatusCode());
     Assert.assertFalse(thrownException.isErrorRetryable());
     Assert.assertEquals(1, client.fetchTableRecordsCalls);
     Assert.assertEquals(1, client.executeGetCalls);
@@ -223,9 +225,11 @@ public class ServiceNowTableAPIClientImplTest {
     }
 
     Assert.assertNotNull(thrownException);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrownException.getMessage());
-    Assert.assertTrue(thrownException.getCause() instanceof ServiceNowAPIException);
-    Assert.assertTrue(thrownException.getCause().getCause() instanceof OAuthSystemException);
+    Assert.assertEquals(
+        "Data Recovery failed for batch 0 to 100. An error occurred while authenticating. Persistent OAuth error",
+        thrownException.getMessage());
+    Assert.assertTrue(thrownException.getCause() instanceof OAuthSystemException);
+    Assert.assertFalse(thrownException.isErrorRetryable());
     Assert.assertEquals(1, client.fetchTableRecordsCalls);
     Assert.assertEquals(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS, client.accessTokenCalls);
     Assert.assertEquals(0, client.executeGetCalls);
@@ -238,12 +242,14 @@ public class ServiceNowTableAPIClientImplTest {
     RestAPIResponse successResponse =
         new RestAPIResponse(
             Collections.emptyMap(), "{\"result\":[{\"keyTest\":\"valueTest\"}]}", null);
+    OAuthProblemException oauthProblemEx =
+        OAuthProblemException.error("invalid_grant", "Invalid credentials");
     FakeTableAPIClient client =
         new FakeTableAPIClient(
             mockConfig,
             successResponse,
             Collections.emptyList(),
-            OAuthProblemException.error("invalid_grant", "Invalid credentials"));
+            oauthProblemEx);
 
     ServiceNowAPIException thrownException = null;
     try {
@@ -254,12 +260,66 @@ public class ServiceNowTableAPIClientImplTest {
     }
 
     Assert.assertNotNull(thrownException);
-    Assert.assertEquals("Data Recovery failed for batch 0 to 100.", thrownException.getMessage());
-    Assert.assertTrue(thrownException.getCause() instanceof ServiceNowAPIException);
-    Assert.assertTrue(thrownException.getCause().getCause() instanceof OAuthProblemException);
+    Assert.assertEquals(
+        String.format("Data Recovery failed for batch 0 to 100. An error occurred while authenticating. %s",
+            oauthProblemEx.getMessage()),
+        thrownException.getMessage());
+    Assert.assertSame(oauthProblemEx, thrownException.getCause());
+    Assert.assertFalse(thrownException.isErrorRetryable());
     Assert.assertEquals(1, client.fetchTableRecordsCalls);
     Assert.assertEquals(1, client.accessTokenCalls);
     Assert.assertEquals(0, client.executeGetCalls);
+  }
+
+  @Test
+  public void testGetAccessTokenRetryableMode_RetriesAndSucceeds() throws Exception {
+    ServiceNowConnectorConfig mockConfig = Mockito.mock(ServiceNowConnectorConfig.class);
+    ServiceNowTableAPIClientImpl impl = new ServiceNowTableAPIClientImpl(mockConfig, true);
+    ServiceNowTableAPIClientImpl implSpy = Mockito.spy(impl);
+    OAuthSystemException oauthSysEx = new OAuthSystemException("Transient OAuth system error");
+    ServiceNowAPIException retryableEx =
+      new ServiceNowAPIException("An error occurred while authenticating. Transient OAuth system error",
+                                 oauthSysEx, null);
+    Mockito.doThrow(retryableEx)
+      .doReturn("valid-access-token")
+      .when(implSpy).getAccessToken();
+
+    String token = implSpy.getAccessTokenRetryableMode();
+
+    Mockito.verify(implSpy, Mockito.times(2)).getAccessToken();
+    Assert.assertEquals("valid-access-token", token);
+  }
+
+  @Test
+  public void testGetAccessTokenRetryableMode_nonRetryable() throws Exception {
+    ServiceNowConnectorConfig mockConfig = Mockito.mock(ServiceNowConnectorConfig.class);
+    ServiceNowTableAPIClientImpl impl = new ServiceNowTableAPIClientImpl(mockConfig, true);
+    ServiceNowTableAPIClientImpl implSpy = Mockito.spy(impl);
+    OAuthProblemException oauthProblemEx =
+      OAuthProblemException.error("invalid_grant", "Invalid credentials");
+    ServiceNowAPIException nonRetryableEx =
+      new ServiceNowAPIException(
+        String.format("An error occurred while authenticating. %s", oauthProblemEx.getMessage()),
+        oauthProblemEx, null);
+    Mockito.doThrow(nonRetryableEx).when(implSpy).getAccessToken();
+    ServiceNowAPIException actualException = null;
+
+    try {
+      implSpy.getAccessTokenRetryableMode();
+      Assert.fail("Expected ServiceNowAPIException");
+    } catch (ServiceNowAPIException e) {
+      actualException = e;
+    }
+
+    Assert.assertNotNull(actualException);
+    Assert.assertSame(nonRetryableEx, actualException);
+    Assert.assertEquals(
+      String.format("An error occurred while authenticating. %s", oauthProblemEx.getMessage()),
+      actualException.getMessage());
+    Assert.assertSame(oauthProblemEx, actualException.getCause());
+    Assert.assertFalse(actualException.isErrorRetryable());
+    Assert.assertEquals(0, actualException.getSuppressed().length);
+    Mockito.verify(implSpy, Mockito.times(1)).getAccessToken();
   }
 
   @Test
