@@ -299,9 +299,11 @@ public class ServiceNowRecordWriterTest {
     }
 
     Assert.assertNotNull(actualException);
+    Assert.assertSame(nonRetryableEx, actualException);
     Assert.assertEquals("Error while connecting to ServiceNow. Connection refused", actualException.getMessage());
     Assert.assertSame(rootCause, actualException.getCause());
     Assert.assertFalse(actualException.isErrorRetryable());
+    Assert.assertEquals(0, actualException.getSuppressed().length);
     Mockito.verify(sinkApi, Mockito.times(1)).createPostRequest(Mockito.anyMap(), Mockito.eq("token"));
   }
 
@@ -367,6 +369,8 @@ public class ServiceNowRecordWriterTest {
     Assert.assertEquals("Http call to ServiceNow instance returned status code 502.", actualException.getMessage());
     Assert.assertEquals(HttpStatus.SC_BAD_GATEWAY, actualException.getStatusCode());
     Assert.assertFalse(actualException.isErrorRetryable());
+    Assert.assertEquals(1, actualException.getSuppressed().length);
+    Assert.assertSame(httpEx, actualException.getSuppressed()[0]);
     Mockito.verify(restApi, Mockito.times(1)).executePost(Mockito.any(RestAPIRequest.class));
   }
 }

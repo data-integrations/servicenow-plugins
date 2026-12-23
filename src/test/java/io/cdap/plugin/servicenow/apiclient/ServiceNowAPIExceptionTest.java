@@ -141,4 +141,46 @@ public class ServiceNowAPIExceptionTest {
     Assert.assertSame(problemEx, nonRetryable.getCause());
     Assert.assertFalse(nonRetryable.isErrorRetryable());
   }
+
+  @Test
+  public void testNonRetryable_alreadyNonRetryableExplicitly_returnsSameInstance() {
+    IOException rootCause = new IOException("Connection refused");
+    ServiceNowAPIException source =
+        new ServiceNowAPIException("Error while connecting to ServiceNow. Connection refused", rootCause, null, false);
+
+    ServiceNowAPIException result = ServiceNowAPIException.nonRetryable(source);
+
+    Assert.assertSame(source, result);
+    Assert.assertEquals(0, result.getSuppressed().length);
+  }
+
+  @Test
+  public void testNonRetryableWithDefault_alreadyNonRetryableImplicitly_returnsSameInstance() {
+    OAuthProblemException problemEx = OAuthProblemException.error("invalid_grant", "Bad creds");
+    ServiceNowAPIException source =
+        ServiceNowAPIException.fromCause("An error occurred while authenticating.", problemEx);
+
+    ServiceNowAPIException result =
+        ServiceNowAPIException.nonRetryableWithDefault("An error occurred while authenticating.", source);
+
+    Assert.assertSame(source, result);
+    Assert.assertFalse(result.isErrorRetryable());
+    Assert.assertEquals(0, result.getSuppressed().length);
+  }
+
+  @Test
+  public void testNonRetryable_alreadyNonRetryableWithDifferentMessage_createsNewWithSuppressed() {
+    HttpResponse response = mockHttpResponse(500);
+    ServiceNowAPIException source = new ServiceNowAPIException("Internal Server Error", response);
+
+    ServiceNowAPIException result =
+        ServiceNowAPIException.nonRetryable("Data Recovery failed for batch 0 to 100.", source);
+
+    Assert.assertNotSame(source, result);
+    Assert.assertEquals("Data Recovery failed for batch 0 to 100. Internal Server Error", result.getMessage());
+    Assert.assertEquals(500, result.getStatusCode());
+    Assert.assertFalse(result.isErrorRetryable());
+    Assert.assertEquals(1, result.getSuppressed().length);
+    Assert.assertSame(source, result.getSuppressed()[0]);
+  }
 }

@@ -11,6 +11,7 @@ import org.apache.oltu.oauth2.common.exception.OAuthSystemException;
 import java.net.SocketException;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
 
@@ -64,17 +65,19 @@ public class ServiceNowAPIException extends Exception {
 
   /**
    * Returns a non-retryable {@link ServiceNowAPIException} preserving message, cause, and HTTP response.
-   * When {@code cause} is already a {@link ServiceNowAPIException}, it is attached via {@link #addSuppressed}
-   * to preserve the original stack trace.
+   * Returns {@code cause} directly if it is already a non-retryable {@link ServiceNowAPIException};
+   * otherwise creates a non-retryable copy and attaches the original via {@link #addSuppressed}
+   * to preserve its stack trace.
    */
   public static ServiceNowAPIException nonRetryable(@Nullable Throwable cause) {
     return nonRetryable(null, cause);
   }
 
   /**
-   * Returns a non-retryable {@link ServiceNowAPIException} with an optional message prefix, carrying over
-   * cause and HTTP response from {@code cause} when it is a {@link ServiceNowAPIException} and attaching
-   * the original exception as suppressed to retain its stack trace.
+   * Returns a non-retryable {@link ServiceNowAPIException} with an optional message prefix.
+   * Returns {@code cause} directly if it is already a non-retryable {@link ServiceNowAPIException}
+   * with the same message; otherwise carries over its cause and HTTP response and attaches the
+   * original exception via {@link #addSuppressed} to retain its stack trace.
    */
   public static ServiceNowAPIException nonRetryable(@Nullable String prefix, @Nullable Throwable cause) {
     String detail = cause != null ? cause.getMessage() : null;
@@ -83,8 +86,9 @@ public class ServiceNowAPIException extends Exception {
 
   /**
    * Returns a non-retryable {@link ServiceNowAPIException} using {@code cause}'s message when non-empty
-   * or {@code defaultMessage} otherwise, carrying over cause and HTTP response from {@code cause} when it
-   * is a {@link ServiceNowAPIException} and attaching the original exception as suppressed.
+   * or {@code defaultMessage} otherwise. Returns {@code cause} directly if it is already a non-retryable
+   * {@link ServiceNowAPIException} with the same message; otherwise carries over its cause and HTTP
+   * response and attaches the original exception via {@link #addSuppressed}.
    */
   public static ServiceNowAPIException nonRetryableWithDefault(
       String defaultMessage, @Nullable Throwable cause) {
@@ -97,6 +101,9 @@ public class ServiceNowAPIException extends Exception {
       @Nullable String message, @Nullable Throwable cause) {
     if (cause instanceof ServiceNowAPIException) {
       ServiceNowAPIException source = (ServiceNowAPIException) cause;
+      if (!source.isErrorRetryable() && Objects.equals(message, source.getMessage())) {
+        return source;
+      }
       ServiceNowAPIException result = new ServiceNowAPIException(
           message, source.getCause(), source.getHttpResponse(), Boolean.FALSE);
       result.addSuppressed(source);

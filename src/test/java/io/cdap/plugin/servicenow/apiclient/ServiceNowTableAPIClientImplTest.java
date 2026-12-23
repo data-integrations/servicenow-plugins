@@ -312,11 +312,13 @@ public class ServiceNowTableAPIClientImplTest {
     }
 
     Assert.assertNotNull(actualException);
+    Assert.assertSame(nonRetryableEx, actualException);
     Assert.assertEquals(
       String.format("An error occurred while authenticating. %s", oauthProblemEx.getMessage()),
       actualException.getMessage());
     Assert.assertSame(oauthProblemEx, actualException.getCause());
     Assert.assertFalse(actualException.isErrorRetryable());
+    Assert.assertEquals(0, actualException.getSuppressed().length);
     Mockito.verify(implSpy, Mockito.times(1)).getAccessToken();
   }
 
