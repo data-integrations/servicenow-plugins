@@ -154,6 +154,7 @@ public class RestAPIClientTest {
     ServiceNowTableAPIClientImpl client = new ServiceNowTableAPIClientImpl(config, true);
     RestAPIResponse actualResponse = client.executeGet(request);
     Assert.assertNotNull(actualResponse.getException());
+    Assert.assertNull(actualResponse.getException().getMessage());
     Assert.assertTrue(actualResponse.getException().isErrorRetryable());
     Throwable ex = actualResponse.getException().getCause();
     Assert.assertTrue("Expected SocketException or similar, got: " + ex, ex instanceof SocketException);
@@ -267,12 +268,15 @@ public class RestAPIClientTest {
     ServiceNowAPIException thrownException = null;
     try {
       client.executeGetWithRetries(request);
+      Assert.fail("Expected ServiceNowAPIException");
     } catch (ServiceNowAPIException e) {
       thrownException = e;
     }
 
     Assert.assertNotNull(thrownException);
-    Assert.assertTrue(thrownException.isErrorRetryable());
+    Assert.assertEquals("Http call to ServiceNow instance returned status code 429.", thrownException.getMessage());
+    Assert.assertEquals(429, thrownException.getStatusCode());
+    Assert.assertFalse(thrownException.isErrorRetryable());
     Mockito.verify(httpClient, Mockito.times(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))
         .execute(Mockito.any());
   }
@@ -304,5 +308,30 @@ public class RestAPIClientTest {
     Assert.assertNotNull(thrownException);
     Assert.assertFalse(thrownException.isErrorRetryable());
     Mockito.verify(httpClient, Mockito.times(1)).execute(Mockito.any());
+  }
+
+  @Test
+  public void testExecuteGetWithRetries_throwExecutionException_unwrapCause() throws IOException {
+    ServiceNowTableAPIRequestBuilder builder = new ServiceNowTableAPIRequestBuilder("url");
+    RestAPIRequest request = builder.build();
+    ServiceNowConnectorConfig config = Mockito.mock(ServiceNowConnectorConfig.class);
+    ServiceNowTableAPIClientImpl clientSpy = Mockito.spy(new ServiceNowTableAPIClientImpl(config, true));
+    IOException rootCause = new IOException("Unexpected transport failure");
+    Mockito.doThrow(rootCause).when(clientSpy).executeGet(request);
+    ServiceNowAPIException actualException = null;
+
+    try {
+      clientSpy.executeGetWithRetries(request);
+      Assert.fail("Expected ServiceNowAPIException");
+    } catch (ServiceNowAPIException e) {
+      actualException = e;
+    }
+
+    Assert.assertNotNull(actualException);
+    Assert.assertSame("Expected unwrapped IOException cause instead of ExecutionException",
+                      rootCause, actualException.getCause());
+    Assert.assertEquals("Unexpected transport failure", actualException.getMessage());
+    Assert.assertEquals("Unexpected transport failure", actualException.getUnderlyingMessage());
+    Assert.assertFalse(actualException.isErrorRetryable());
   }
 }

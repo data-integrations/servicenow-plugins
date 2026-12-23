@@ -120,6 +120,9 @@ public class ServiceNowSinkAPIRequestImpl {
       StringEntity stringEntity = new StringEntity(gson.toJson(payloadRequest), ContentType.APPLICATION_JSON);
       requestBuilder.setEntity(stringEntity);
       apiResponse = restApi.executePost(requestBuilder.build());
+      if (apiResponse.hasException()) {
+        throw ServiceNowAPIException.nonRetryable(apiResponse.getException());
+      }
 
       JsonObject responseJSON = jsonParser.parse(apiResponse.getResponseBody()).getAsJsonObject();
       JsonArray servicedRequestsArray = responseJSON.get(ServiceNowConstants.SERVICED_REQUESTS).getAsJsonArray();
@@ -164,7 +167,7 @@ public class ServiceNowSinkAPIRequestImpl {
       }
     } catch (IOException e) {
       LOG.error("Error while connecting to ServiceNow", e.getMessage());
-      throw new ServiceNowAPIException("Error while connecting to ServiceNow", e, null, true);
+      throw ServiceNowAPIException.nonRetryable("Error while connecting to ServiceNow.", e);
     }
   }
 
@@ -202,21 +205,24 @@ public class ServiceNowSinkAPIRequestImpl {
    *
    * @param restRequestsMap The map of rest Requests
    */
-  public void createPostRequestRetryableMode(Map<String, RestRequest> restRequestsMap) throws ExecutionException,
-    RetryException {
+  public void createPostRequestRetryableMode(Map<String, RestRequest> restRequestsMap) throws ServiceNowAPIException {
     String accessToken = restApi.getAccessTokenRetryableMode();
     Callable<Boolean> fetchRecords = () -> {
       createPostRequest(restRequestsMap, accessToken);
       return true;
     };
 
-    Retryer retryer = RetryerBuilder.newBuilder()
+    Retryer<Boolean> retryer = RetryerBuilder.<Boolean>newBuilder()
       .retryIfExceptionOfType(RetryableException.class)
       .withWaitStrategy(WaitStrategies.fixedWait(ServiceNowConstants.BASE_DELAY, TimeUnit.MILLISECONDS))
       .withStopStrategy(StopStrategies.stopAfterAttempt(ServiceNowConstants.MAX_NUMBER_OF_RETRY_ATTEMPTS))
       .build();
 
-    retryer.call(fetchRecords);
+    try {
+      retryer.call(fetchRecords);
+    } catch (RetryException | ExecutionException e) {
+      throw ServiceNowAPIException.nonRetryableWithDefault("Error while connecting to ServiceNow", e.getCause());
+    }
   }
 
   /**
